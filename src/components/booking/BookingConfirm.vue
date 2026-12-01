@@ -7,7 +7,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle } from 'reka-ui'
 import { Settings2, X } from '@lucide/vue'
 import UiBtn from '@/components/ui/UiBtn.vue'
-import { validPatientPhone } from '@/api/patientBooking'
+import { cyrillicName, validPatientPhone } from '@/api/patientBooking'
 import { maskPhoneInput } from '@/composables/phoneMask'
 
 const open = defineModel('open', { type: Boolean, default: false })
@@ -20,32 +20,49 @@ const middleName = defineModel('middleName', { type: String, default: '' })
 const otherPerson = defineModel('otherPerson', { type: Boolean, default: false })
 const phone = defineModel('phone', { type: String, default: '' })
 
-const nameReady = computed(() =>
-	Boolean(
-		lastName.value.trim() &&
-		firstName.value.trim() &&
-		(!otherPerson.value || validPatientPhone(phone.value)),
-	),
-)
-
-// Кнопка подтверждения всегда активна (просьба клиники 28.10.2026): по нажатию
-// проверяем обязательные поля, подсвечиваем незаполненные красным с подписью
-// под полем и прокручиваем окно к первому из них. До первого нажатия ошибок не
-// показываем — пустое поле при открытии окна ещё не ошибка.
-const showErrors = ref(false)
-const errors = computed(() => ({
-	lastName: showErrors.value && !lastName.value.trim() ? 'Укажите фамилию' : '',
-	firstName: showErrors.value && !firstName.value.trim() ? 'Укажите имя' : '',
+// Ошибка части ФИО: пустое обязательное поле или не русские буквы (имя из MAX
+// бывает латиницей). Пустое отчество — не ошибка, оно есть не у всех.
+const ONLY_RUSSIAN = 'Только русские буквы'
+function nameError(value, emptyText) {
+	if (!value.trim()) return emptyText
+	return cyrillicName(value) ? '' : ONLY_RUSSIAN
+}
+const fieldErrors = computed(() => ({
+	lastName: nameError(lastName.value, 'Укажите фамилию'),
+	firstName: nameError(firstName.value, 'Укажите имя'),
+	middleName: nameError(middleName.value, ''),
 	phone:
-		showErrors.value && otherPerson.value && !validPatientPhone(phone.value)
+		otherPerson.value && !validPatientPhone(phone.value)
 			? 'Укажите корректный телефон пациента'
 			: '',
 }))
+const nameReady = computed(() => !Object.values(fieldErrors.value).some(Boolean))
 
-// Поля в порядке на экране — к первому незаполненному и прокручиваем.
-const lastNameInput = ref(null)
-const firstNameInput = ref(null)
-const phoneInput = ref(null)
+// Кнопка подтверждения всегда активна (просьба клиники 28.10.2026): по нажатию
+// проверяем обязательные поля, подсвечиваем ошибочные красным с подписью
+// под полем и прокручиваем окно к первому из них. До первого нажатия ошибок не
+// показываем — пустое поле при открытии окна ещё не ошибка.
+const showErrors = ref(false)
+const errors = computed(() =>
+	Object.fromEntries(
+		Object.entries(fieldErrors.value).map(([field, text]) => [
+			field,
+			showErrors.value ? text : '',
+		]),
+	),
+)
+
+// Поля в порядке на экране — к первому ошибочному и прокручиваем.
+const inputs = {
+	lastName: ref(null),
+	firstName: ref(null),
+	middleName: ref(null),
+	phone: ref(null),
+}
+const lastNameInput = inputs.lastName
+const firstNameInput = inputs.firstName
+const middleNameInput = inputs.middleName
+const phoneInput = inputs.phone
 
 async function confirm() {
 	if (nameReady.value) {
@@ -55,12 +72,8 @@ async function confirm() {
 	showErrors.value = true
 	editingName.value = true
 	await nextTick()
-	const target = !lastName.value.trim()
-		? lastNameInput.value
-		: !firstName.value.trim()
-			? firstNameInput.value
-			: phoneInput.value
-	target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+	const first = Object.keys(inputs).find((field) => fieldErrors.value[field])
+	inputs[first]?.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 const fullName = computed(() =>
 	[lastName.value, firstName.value, middleName.value]
@@ -69,7 +82,8 @@ const fullName = computed(() =>
 		.join(' '),
 )
 
-// Поля ввода показываем сразу, если ФИО неполное, — иначе по иконке, как у
+// Поля ввода показываем сразу, если ФИО неполное или не русскими буквами
+// (латиница из MAX), — иначе по иконке, как у
 // остальных строк сводки. Решаем в момент открытия окна, чтобы поля не
 // схлопывались прямо под пальцами, когда человек дописал имя.
 const editingName = ref(false)
@@ -201,13 +215,28 @@ const emit = defineEmits(['confirm', 'cancel', 'edit'])
 										{{ errors.firstName }}
 									</p>
 								</div>
-								<input
-									v-model="middleName"
-									type="text"
-									autocomplete="additional-name"
-									placeholder="Отчество"
-									class="block w-full py-2.5 px-4 rounded-control border border-secondary-soft bg-card-darker text-15 text-gray outline-none focus:border-brand placeholder:text-gray/50"
-								/>
+								<div>
+									<input
+										ref="middleNameInput"
+										v-model="middleName"
+										type="text"
+										autocomplete="additional-name"
+										placeholder="Отчество"
+										:aria-invalid="Boolean(errors.middleName)"
+										:class="
+											errors.middleName
+												? 'border-danger'
+												: 'border-secondary-soft focus:border-brand'
+										"
+										class="block w-full py-2.5 px-4 rounded-control border bg-card-darker text-15 text-gray outline-none placeholder:text-gray/50"
+									/>
+									<p
+										v-if="errors.middleName"
+										class="mt-1 px-1 text-12 text-danger"
+									>
+										{{ errors.middleName }}
+									</p>
+								</div>
 							</dd>
 						</div>
 						<div v-if="otherPerson">

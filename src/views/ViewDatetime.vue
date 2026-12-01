@@ -303,7 +303,7 @@ const success = ref(false)
 async function submit() {
 	if (saving.value) return
 	if (!patientReady()) {
-		saveError.value = 'Укажите фамилию и имя.'
+		saveError.value = 'Укажите фамилию и имя русскими буквами.'
 		return
 	}
 	if (!isComplete()) {

@@ -12,7 +12,7 @@ import { computed, ref } from 'vue'
 import { COMPANY_ID } from '@/config'
 import { clientId } from '@/session'
 import { branchServices, dropBranches, loadedBranch, serviceMinutes } from '@/api/branches'
-import { validPatientPhone } from '@/api/patientBooking'
+import { cyrillicName, validPatientPhone } from '@/api/patientBooking'
 
 const branchId = ref(null)
 const serviceId = ref(null)
@@ -31,22 +31,27 @@ const patient = computed(() => (otherPerson.value ? otherPatient.value : ownPati
 const clean = (value) => String(value ?? '').trim()
 
 function patientReady() {
+	const { lastName, firstName, middleName, phone } = patient.value
 	return Boolean(
-		clean(patient.value.lastName) &&
-		clean(patient.value.firstName) &&
-		(!otherPerson.value || validPatientPhone(patient.value.phone)),
+		cyrillicName(lastName) &&
+		cyrillicName(firstName) &&
+		(!clean(middleName) || cyrillicName(middleName)) &&
+		(!otherPerson.value || validPatientPhone(phone)),
 	)
 }
 
 // Подставить ФИО, если пациент его ещё не вводил. Источник выбирает вызывающий
-// (см. clientNameParts в @/composables/useAuth).
+// (см. clientNameParts в @/composables/useAuth). Латиницу (имя из MAX часто
+// записано по-английски) не подставляем: поле останется пустым, и человек
+// впишет ФИО сам.
 function fillPatient(parts = {}) {
 	const current = ownPatient.value
 	if (clean(current.lastName) || clean(current.firstName) || clean(current.middleName)) return
+	const russian = (value) => (cyrillicName(value) ? clean(value) : '')
 	ownPatient.value = {
-		lastName: clean(parts.lastName),
-		firstName: clean(parts.firstName),
-		middleName: clean(parts.middleName),
+		lastName: russian(parts.lastName),
+		firstName: russian(parts.firstName),
+		middleName: russian(parts.middleName),
 	}
 }
 

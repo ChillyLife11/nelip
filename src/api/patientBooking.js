@@ -10,6 +10,13 @@ export function validPatientPhone(value) {
 	return /^[1-9][0-9]{9,14}$/.test(normalizedPatientPhone(value))
 }
 
+// Часть ФИО — только русские буквы; пробел и дефис внутри для двойных имён и
+// фамилий («Анна-Мария», «Салтыков-Щедрин»). Из MAX имя часто приходит
+// латиницей, а клинике нужно ФИО как в документах.
+export function cyrillicName(value) {
+	return /^[А-ЯЁа-яё]+(?:[ -][А-ЯЁа-яё]+)*$/.test(String(value ?? '').trim())
+}
+
 export async function submitPatientBooking({
 	otherPerson,
 	patient,
