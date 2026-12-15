@@ -31,6 +31,8 @@ import { submitPatientBooking } from '@/api/patientBooking'
 import { fullNameOf } from '@/api/coworkers'
 import {
 	branchServices,
+	dropBranches,
+	isBookingHoliday,
 	getBranch,
 	loadedBranch,
 	nearestSlots,
@@ -265,7 +267,8 @@ const summary = computed(() => [
 // можно вернуться к любому шагу. Выбор фиксируем здесь же — сводка читает его
 // из общего состояния записи.
 function review() {
-	if (!selectedDate.value || !selectedTime.value) return
+	if (!selectedDate.value || !selectedTime.value || isDateClosed(selectedDate.value)) return
+	closedNotice.value = ''
 	date.value = selectedDate.value.toString()
 	time.value = selectedTime.value
 	// ФИО подставляем из карточки клиента, если человек его ещё не вводил.
@@ -290,6 +293,27 @@ function cancel() {
 const saving = ref(false)
 const saveError = ref('')
 const patientDraft = {}
+const closedMessage = 'В этот день клиника не работает. Выберите другую дату.'
+const closedNotice = ref('')
+
+async function refreshClosedDay() {
+	confirming.value = false
+	closedNotice.value = closedMessage
+	date.value = null
+	time.value = null
+	selectedTime.value = null
+	selectedDate.value = null
+	dropBranches()
+	loading.value = true
+	try {
+		branch.value = await getBranch(branchId.value)
+		if (!branch.value) failed.value = true
+	} catch {
+		failed.value = true
+	} finally {
+		loading.value = false
+	}
+}
 
 // Успех подтверждаем окном поверх экрана: мгновенный переход не читался —
 // человек не понимал, оформилась запись или нет. Уйти с экрана можно только
@@ -314,6 +338,7 @@ async function submit() {
 	saving.value = true
 	saveError.value = ''
 	try {
+		if (isBookingHoliday(date.value)) return await refreshClosedDay()
 		await submitPatientBooking({
 			otherPerson: otherPerson.value,
 			patient: patient.value,
@@ -327,6 +352,10 @@ async function submit() {
 		confirming.value = false
 		success.value = true
 	} catch (e) {
+		if (apiErrorMessage(e, e.message) === closedMessage) {
+			await refreshClosedDay()
+			return
+		}
 		console.warn('[datetime] appointment/create failed', e)
 		// Текст своих ошибок (проверки в patientBooking) показываем как есть, а у
 		// ошибок axios message английский («Network Error») — там общий текст.
@@ -342,6 +371,9 @@ async function submit() {
 	<div class="min-h-screen flex flex-col p-2.5">
 		<UiPageTitle>Выбрать дату и время</UiPageTitle>
 
+		<p v-if="closedNotice" role="alert" class="mb-2.5 rounded-card bg-card p-4 text-15 text-brand">
+			{{ closedNotice }}
+		</p>
 		<UiLoader v-if="loading" label="Загружаем расписание" />
 
 		<div v-else-if="failed" class="p-5 rounded-control bg-card text-13 text-gray">
