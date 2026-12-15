@@ -27,7 +27,12 @@ export function dropBranches() {
 export function getBranches() {
 	if (!request) {
 		request = api
-			.get('/branch/index', { params: { 'filter[company_id]': COMPANY_ID } })
+			.get('/branch/index', {
+				params: {
+					'filter[company_id]': COMPANY_ID,
+					...(COMPANY_ID === 4 ? { booking_channel: 'max' } : {}),
+				},
+			})
 			.then((r) => (branches = r.data ?? []))
 			.catch((e) => {
 				request = null
@@ -190,6 +195,19 @@ function dayWindow(branch, masterId, service, date) {
 // (nearestSlots).
 const WEEKEND_WEEKDAYS = new Set([0, 1])
 
+// Календарная дата из расписания клиники. Не переводим её в часовой пояс устройства.
+const NELIP_HOLIDAYS = new Set([
+	'2026-12-31',
+	'2027-01-01',
+	'2027-01-02',
+	'2027-01-03',
+	'2027-01-07',
+])
+
+export function isBookingHoliday(date) {
+	return COMPANY_ID === 4 && NELIP_HOLIDAYS.has(date)
+}
+
 // Дату разбираем вручную: new Date('2026-10-18') — это UTC-полночь, и в часовом
 // поясе клиники (+8) getDay() отдал бы предыдущий день.
 function weekdayOf(date) {
@@ -199,6 +217,7 @@ function weekdayOf(date) {
 }
 
 function isWorkday(date) {
+	if (isBookingHoliday(date)) return false
 	const weekday = weekdayOf(date)
 	return weekday === null || !WEEKEND_WEEKDAYS.has(weekday)
 }
